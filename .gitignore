@@ -16,3 +16,31 @@ Thumbs.db
 
 # Local exports
 access_sentinel_alerts.csv
+data/access_sentinel_replay.jsonl
+data/wazuh_feature_dataset.csv
+data/wazuh_synthetic_lab/
+models/wazuh_synthetic/
+
+# Credentials and certificates
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Live Wazuh telemetry and local state
+data/wazuh_live/
+data/wazuh_raw/
+data/wazuh_state/
+models/wazuh_live/
+logs/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+
+# Test caches
+.pytest_cache/
+.coverage

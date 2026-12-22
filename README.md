@@ -1,184 +1,176 @@
-<div align="center">
+# Access Sentinel
 
-# 🛡️ Access Sentinel
+Explainable identity-access anomaly detection, extended with secure Wazuh authentication-event replay and read-only live collection.
 
-### AI-powered anomaly detection for identity & access logs
+> Upstream project: built for Saviynt's NITK Surathkal problem statement, where it placed 3rd. The Wazuh adapter, replay examples, SOC documentation, and tests here are later integration work; they were not part of that award.
 
-Spot compromised credentials, insider threats and privilege abuse in IAM authentication logs, with an explanation for every alert.
+## Status
 
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![TensorFlow](https://img.shields.io/badge/TensorFlow-2.21-FF6F00?logo=tensorflow&logoColor=white)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-1.9-F7931E?logo=scikitlearn&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-1.67-FF4B4B?logo=streamlit&logoColor=white)
-![SHAP](https://img.shields.io/badge/Explainability-SHAP-8A2BE2)
-
-**🥉 3rd place · Saviynt problem statement · NIT Karnataka (NITK), Surathkal**
-
-</div>
-
----
-
-## About
-
-Access Sentinel was built for a hackathon at **NITK Surathkal** in response to a problem statement from **Saviynt**: detect anomalous user access behaviour in real time from authentication and authorization logs. It placed **3rd**.
-
-It's an unsupervised ensemble, an **Isolation Forest** plus an **Autoencoder**, trained only on normal behaviour. It turns each login event into a **0–100% risk score** and explains every flag with **SHAP**. Everything is explored through an interactive **Streamlit** dashboard.
-
-### What it catches
-
-| Threat | Signals used |
-|---|---|
-| 🔑 **Compromised credentials** | Country jumps, impossible travel, unusual device |
-| 🕵️ **Insider threats** | Off-hours access, deviation from the user's own baseline |
-| 🔓 **Privilege abuse** | Access to `/admin`, `/billing` outside the user's normal resources |
-| 💥 **Account takeover / credential stuffing** | Login bursts, failure spikes, rapid device switching |
-
-## Results
-
-Measured with the models bundled in [`models/`](models/):
-
-| Dataset | Events | Anomalies | F1 | Precision | Recall |
-|---|---:|---:|---:|---:|---:|
-| `poisoned_10.csv` (synthetic) | 5,027 | 10.5% | **0.871** | 0.819 | 0.930 |
-| `poisoned_5.csv` (synthetic) | 5,033 | 5.6% | **0.785** | 0.690 | 0.912 |
-| `normal.csv` (synthetic, clean) | 5,000 | 0% | — | FPR **2.2%** | — |
-| `logon_test_5k.csv` (CERT) | 5,000 | 5.2% | 0.383 | 0.258 | 0.742 |
-| `logon_test_10k.csv` (CERT) | 10,000 | 4.7% | 0.380 | 0.252 | 0.760 |
-
-> **Why is CERT lower?** The CERT Insider Threat logs carry a lot of legitimate "weird" behaviour (night shifts, weekend work, logoffs counted as non-successes), and the only real signals are user, PC, time and logon/logoff. The CERT model is deliberately tuned for **high recall** (~75% of threats caught) at the cost of more alerts. That's a realistic picture of a SOC queue, not a toy benchmark.
-
-## Architecture
+The existing Streamlit dashboard and its synthetic/CERT artifacts are preserved. The Wazuh path provides validated normalization, causal replay features, evidence-based detections, and a read-only Wazuh 5 indexer collector. Live results are always labelled **live-unvalidated**; the bundled models are not valid for Wazuh telemetry and are never loaded by the live collector.
 
 ```mermaid
 flowchart LR
-    A[data_generation.py<br/>100 user personas<br/>+ injected attacks] --> B
-    C[(CERT logon.csv)] --> B
-    B[data_pipeline.py<br/>33 engineered features] --> D[train_models.py]
-    D --> E[Isolation Forest]
-    D --> F[Autoencoder]
-    E --> G{Ensemble<br/>risk score}
-    F --> G
-    G --> H[app.py<br/>Streamlit dashboard<br/>+ SHAP explanations]
+  A[Wazuh authentication alert] --> B[Validated adapter]
+  B --> C[Causal feature state]
+  C --> D[Evidence-based detections]
+  D --> E[Enriched JSONL]
+  E --> F[Wazuh / analyst]
+  C -. separately trained profile required .-> G[Future IF + AE ensemble]
 ```
 
-### Risk scoring
+## Architecture and data boundaries
 
-```
-IF_norm    = (1 - IF_score) / 2                    # IF scores are negative for outliers
-AE_norm    = min(AE_error / AE_p95_threshold, 1)   # reconstruction error, capped
-risk_score = 100 * (IF_norm + AE_norm) / 2
-```
+- `app.py` remains the original synthetic/CERT model dashboard.
+- `integrations/wazuh/` normalizes Wazuh 5 ECS-style authentication telemetry,
+  derives causal features, and evaluates deterministic rules without loading a
+  live model.
+- `wazuh_soc.py` is the separate SOC companion view for replay, synthetic
+  fixtures, and **live-unvalidated** canonical telemetry.
+- Raw Wazuh documents, credentials, certificates, local checkpoints, and live
+  output are ignored by Git. Only minimal canonical records are retained
+  locally; raw `event.original` is not stored by the collector.
 
-- **Isolation Forest** isolates *global outliers*: events that are easy to separate from everything else.
-- **Autoencoder** learns the *manifold of normal behaviour*. Subtle feature combinations it can't reconstruct get a high error.
-- The **decision threshold** comes from a grid search (40–99%) that maximises F1 on `poisoned_10.csv` while keeping the false-positive rate on clean data **below 5%**.
+## Verified validation snapshot
 
-### Feature engineering (33 features)
+- **30 regression tests passed** using sanitized fixtures. They cover Windows
+  and Linux normalization, TLS/authentication handling, mapping and cursor
+  validation, replay/detection behavior, durable deduplication, restart
+  recovery, and dashboard-wrapper parsing.
+- The operator reported **4,000 documents scanned** across bounded authenticated
+  collections. The collector deliberately retains only the latest per-run
+  counters, so that cumulative number is operator-supplied rather than
+  reconstructible from local state.
+- Ignored local storage independently verifies **362 unique canonical event
+  IDs** and **24 persisted rule-generated live-unvalidated alerts**. The first
+  21 alerts predate stable alert IDs; the three newer stable IDs are unique.
+- An authenticated, CA-verified aggregate query found seven Windows `4624`
+  events for agent 002, with zero shard failures and six `event.start` values
+  near a controlled workstation-unlock window. This establishes Wazuh arrival,
+  not one-to-one endpoint correlation or live detection efficacy.
 
-| Category | # | Features |
-|---|---:|---|
-| Temporal | 4 | `hour`, `day_of_week`, `is_weekend`, `is_business_hours` |
-| Behavioural | 7 | `success`, `user_login_count_1h`, `user_failure_rate_24h`, `user_country_diversity_24h`, `user_device_switches_24h`, `time_since_last_login_hours`, `country_change_flag` |
-| User baseline deviation | 5 | `hour_dev_from_user_avg`, `is_unusual_country`, `is_unusual_device`, `is_unusual_resource`, `success_rate_deviation` |
-| One-hot categoricals | 17 | country (8), device (4), resource (5) |
+These results do not validate live ML accuracy, prove malicious activity, or
+establish exact correlation between controlled endpoint and Wazuh events.
 
-Behavioural features do most of the work. Velocity, consistency and failure patterns separate real attacks from ordinary variance, including the **"serial killer"** bursts: 8–12 rapid events from a foreign country on a new device, hammering `/admin`.
+## Installation
 
-## Dashboard
+Use an isolated environment. The bundled serialized model artifacts are
+version-sensitive; Python 3.12 is the documented model environment, while the
+Wazuh parser and test suite were also exercised locally on Python 3.11. Do not
+replace bundled artifacts from untrusted sources.
 
-| Tab | What you get |
-|---|---|
-| **Dashboard** | KPIs, risk timeline, 6-hour risk trend, hour × weekday heatmap |
-| **Details** | Sortable event log and a **SHAP waterfall** for any event: *why* it was flagged |
-| **Map** | Folium world map with risk aggregated per country |
-| **Simulator** | Upload a CSV of logs, or craft a single event and score it live |
-| **Autoencoder** | Per-feature reconstruction error for any event |
-| **Alert Center** | Top alerts with **CSV export** |
-
-The sidebar switches between **Synthetic** and **CERT** models at runtime and shows **live F1 / precision / recall** on the selected dataset.
-
-## Quick start
-
-```bash
-git clone https://github.com/HexMystic/access-sentinel.git
-cd access-sentinel
-
+```powershell
 python -m venv .venv
-# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-
-streamlit run app.py
+.\.venv\Scripts\Activate.ps1
+python -m pip install --require-virtualenv -r requirements.txt
+python -m unittest discover -s tests -v
 ```
 
-Pre-trained models and datasets are included, so the dashboard opens at `http://localhost:8501` with no extra steps.
+No dependency installation was performed by this implementation pass.
 
-### Rebuild everything from scratch
+## Demonstration
 
-```bash
-python data_generation.py              # synthetic logs -> data/normal.csv, poisoned_5.csv, poisoned_10.csv
-python train_models.py                 # synthetic models -> models/*.pkl, autoencoder.keras
-
-python scripts/generate_cert_eval.py   # CERT eval sets with injected anomalies
-python train_models.py --mode=cert     # CERT models -> models/cert_*
+```powershell
+cd access-sentinel
+python -m unittest discover -s tests -v
+python -m integrations.wazuh.replay examples/wazuh_auth_alerts.jsonl --output data/access_sentinel_replay.jsonl
 ```
 
-Training takes a few minutes on a CPU.
+The sanitized sample processes seven authentication events, excludes one logoff, and emits a password-spraying finding. Start the original synthetic/CERT dashboard with `streamlit run app.py`.
 
-## Try it
+For the Wazuh SOC companion view, use a loopback-only listener:
 
-In the **Simulator** tab, compare:
-
-| Event | Expected |
-|---|---|
-| `user_001` · 14:00 · USA · Windows · `/home` · success | ✅ Normal |
-| `user_001` · 03:00 · Russia · Linux · `/admin` · **failed** | 🚨 Anomaly (~90% risk) |
-
-## Data
-
-**Synthetic** ([`data_generation.py`](data_generation.py)): 100 users across 4 personas (office workers, engineers, executives, remote staff), each with their own hours, countries, devices and resources. Anomalies are multi-dimensional: off-hours access, a suspicious country, an unusual device, privilege escalation (80%) and failed logins (70%). On top of that come the "serial killer" burst attacks.
-
-**CERT**: a subset of the [CERT Insider Threat dataset](https://kilthub.cmu.edu/articles/dataset/Insider_Threat_Test_Dataset/12841247) (Carnegie Mellon University) `logon.csv`, mapped to the same schema:
-
-| CERT | Access Sentinel |
-|---|---|
-| `user` | `user_id` |
-| `date` | `timestamp` |
-| `activity` (Logon / Logoff) | `success` (1 / 0) |
-| `pc` | `device` (stable hash → Windows / Mac / Linux / Mobile) |
-| — | `country` (stable per-user simulation), `resource = /login` |
-
-The evaluation sets (`logon_test_*.csv`) inject ~5% anomalies: 57% multi-dimensional, 29% temporal-only and 14% geographic-only.
-
-## Project structure
-
-```
-access-sentinel/
-├── app.py                     Streamlit dashboard
-├── data_pipeline.py           Feature engineering, user baselines, CERT loader
-├── data_generation.py         Synthetic IAM log + attack generator
-├── train_models.py            IF + AE training, threshold grid search
-├── scripts/
-│   └── generate_cert_eval.py  CERT evaluation sets with injected anomalies
-├── data/                      Synthetic + CERT datasets
-├── models/                    Pre-trained models (synthetic + cert_*)
-└── requirements.txt
+```powershell
+streamlit run wazuh_soc.py --server.address 127.0.0.1 --server.port 8511
 ```
 
-## Troubleshooting
+The companion labels the selected provenance and distinguishes stored canonical
+events, authentication outcomes, and other security events. Its timeline is UTC.
 
-| Problem | Fix |
-|---|---|
-| `Error loading ... models` | Run `python train_models.py` (add `--mode=cert` for CERT) |
-| `Dataset not found` | Run `python data_generation.py` |
-| Pickle / version errors loading models | Install the exact versions in `requirements.txt`, or retrain |
-| First load is slow | Feature engineering takes a few seconds; later loads are cached |
+## Synthetic Wazuh ML demonstration
 
-## Tech stack
+This is a deterministic, clearly labelled fixture—not live Wazuh validation:
 
-**ML:** scikit-learn (Isolation Forest), TensorFlow / Keras (Autoencoder) · **Explainability:** SHAP · **Dashboard:** Streamlit, Plotly, Folium · **Data:** pandas, NumPy
+```powershell
+python scripts\generate_wazuh_lab_fixture.py --output-dir data\wazuh_synthetic_lab
+python -m integrations.wazuh.dataset data\wazuh_synthetic_lab\wazuh_synthetic_lab.jsonl --output data\wazuh_synthetic_lab\dataset.csv --known-normal-event-ids data\wazuh_synthetic_lab\wazuh_synthetic_reviewed_normal_ids.txt --labels data\wazuh_synthetic_lab\wazuh_synthetic_labels.csv --split-dir data\wazuh_synthetic_lab\splits
+python -m integrations.wazuh.ml --train data\wazuh_synthetic_lab\splits\train.csv --validation data\wazuh_synthetic_lab\splits\validation.csv --test data\wazuh_synthetic_lab\splits\test.csv --artifacts-dir models\wazuh_synthetic
+python -m integrations.wazuh.replay data\wazuh_synthetic_lab\wazuh_synthetic_lab.jsonl --output data\wazuh_synthetic_lab\alerts.jsonl --model-artifacts models\wazuh_synthetic --state-file data\wazuh_synthetic_lab\replay-state.json
+streamlit run wazuh_soc.py
+```
 
----
+The Wazuh SOC companion dashboard is separate from `app.py`, so the existing Synthetic and CERT dashboard modes remain unchanged.
 
-<div align="center">
-Built for the Saviynt problem statement at NITK Surathkal · 🥉 3rd place
-</div>
+On the final synthetic holdout, validation selected Isolation Forest over the tied ensemble; its F1 was `0.833`. The ensemble's fixture-only F1 was `0.870`, but it was not selected from test data. Full results and caveats are in [EVALUATION.md](docs/EVALUATION.md).
+
+To prepare a separate, minimal Wazuh feature dataset without training a model:
+
+```powershell
+python -m integrations.wazuh.dataset examples/wazuh_auth_alerts.jsonl --output $env:TEMP\access-sentinel-wazuh.csv --split-dir $env:TEMP\access-sentinel-wazuh-splits
+```
+
+It creates chronological train/validation/test files and requires an explicit reviewed event-ID list before any row is marked a normal baseline candidate.
+
+## Live Wazuh 5 collection
+
+The collector uses the existing SSH tunnel at `https://127.0.0.1:19200`, verifies the supplied CA, refuses redirects, validates index mappings and `search_after` pagination before collection, and only reads `wazuh-events-v5*`. It stores minimal canonical records in ignored `data/wazuh_live/` and durable cursors/deduplication state in ignored `data/wazuh_state/`. It never stores a password or raw `event.original`.
+
+Use a short-lived secure environment variable or omit it to receive an interactive `getpass` prompt. Do not put a password in a command line, script, or repository file.
+
+```powershell
+$env:WAZUH_INDEXER_CA = "$HOME\Downloads\indexer-ca.pem"
+$env:WAZUH_INDEXER_CA_SHA256 = (Get-FileHash $env:WAZUH_INDEXER_CA -Algorithm SHA256).Hash
+# Prompts securely if WAZUH_INDEXER_PASSWORD is not already provided by your secret runtime.
+python -m integrations.wazuh.live check
+python -m integrations.wazuh.live collect --page-size 250 --max-events 1000
+python -m integrations.wazuh.live status
+```
+
+`check` is intentionally the first live action: it confirms that every resolved index maps `@timestamp` as a date/date_nanos and `wazuh.event.id` as a keyword, then probes the exact stable sort and cursor request. A mapping, authorization, TLS, or pagination failure stops collection rather than risking silent loss. Collection re-reads a five-minute overlap, deduplicates event IDs durably, and checkpoints the exact returned sort precision after each page.
+
+If the broad pattern is heterogeneous, do not collect from it. First run `python -m integrations.wazuh.live inspect-auth --diagnose`; it reports per-data-stream cursor-field types and only the presence of Windows event codes 4624, 4625, and 4672. Select a narrower, homogeneous authentication stream only after reviewing that output, then use its exact pattern with `check`.
+
+For a redacted diagnostic of configuration precedence and request status, use `python -m integrations.wazuh.live check --diagnose`. CLI options take precedence over environment variables, which take precedence over defaults; `.env` files are intentionally not loaded.
+
+The optional `follow` command is foreground-only and must be started explicitly;
+this project does not install a service or scheduled task.
+
+## Detection coverage
+
+| Detection | Evidence | MITRE mapping |
+|---|---|---|
+| Password spraying | Five distinct users fail from one source IP in 15 minutes | T1110.003 |
+| Brute force | Eight failures from one source IP in 15 minutes | T1110 |
+| Privileged logon | Observed Windows 4672 | Analyst review; no automatic ATT&CK claim |
+
+An anomaly score is not proof of an attack. MITRE mappings are assigned only when the observed evidence supports them.
+
+## Important limitations
+
+- Synthetic and injected-CERT results are not real-Wazuh performance results.
+- The upstream pipeline has future-data leakage in its batch baselines and maps CERT logoffs as failures; see the audit.
+- Existing SHAP output explains only the Isolation Forest, not the full ensemble.
+- The dashboard verifies checksums in `models/manifest.json` before loading artifacts, but `joblib` artifacts must still be treated as trusted code: protect both artifacts and manifest from untrusted writes.
+- Wazuh templates have not been validated against a live manager in this workspace.
+- The bounded collector is at-least-once: overlap/deduplication reduces loss and
+  handles late arrivals, but events outside the overlap can still be missed.
+- Controlled Windows activity has verified Wazuh arrival, but exact per-event
+  endpoint correlation and controlled-event live normalization/detection replay
+  are not tested. Live ML performance is not evaluated.
+- The reserved `wazuh_ai_assistant` wildcard role remains an unresolved least-privilege exception. Tested administrative endpoints return HTTP 403; this integration does not alter Wazuh roles, infrastructure, or passwords.
+
+## Documentation
+
+- [Repository audit](docs/REPOSITORY_AUDIT.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [SOC runbook](docs/SOC_RUNBOOK.md)
+- [Controlled Windows authentication validation](docs/WINDOWS_AUTH_VALIDATION.md)
+- [Threat model and limitations](docs/THREAT_MODEL.md)
+- [Detection rule catalogue](docs/DETECTION_RULE_CATALOG.md)
+- [Demo, interview, and portfolio guide](docs/DEMO_AND_PORTFOLIO.md)
+- [Evaluation status](docs/EVALUATION.md)
+- [Learning guide](README_LEARNING.md)
+
+## Attribution
+
+Preserve original history and attribution when redistributing. No local `LICENSE` file was found; confirm license terms before publishing modified artifacts.

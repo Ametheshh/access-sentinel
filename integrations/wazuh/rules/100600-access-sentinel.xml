@@ -1,0 +1,17 @@
+<group name="access_sentinel,">
+  <!-- Collect only the integration's output file; never send it back to the adapter. -->
+  <rule id="100600" level="10">
+    <decoded_as>json</decoded_as>
+    <field name="integration">access-sentinel</field>
+    <field name="detection_name">password_spraying|brute_force</field>
+    <description>Access Sentinel $(detection_name): $(detection_reason)</description>
+    <group>authentication_failed,credential_access,</group>
+  </rule>
+  <rule id="100601" level="7">
+    <decoded_as>json</decoded_as>
+    <field name="integration">access-sentinel</field>
+    <field name="detection_name">privileged_logon</field>
+    <description>Access Sentinel observed privileged logon for $(user)</description>
+    <group>authentication_success,</group>
+  </rule>
+</group>

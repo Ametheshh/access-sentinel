@@ -19,6 +19,7 @@ from streamlit_folium import st_folium
 from tensorflow import keras
 
 from data_pipeline import DataPipeline
+from model_artifacts import verify_model_artifacts
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -38,6 +39,7 @@ def load_models(mode='Synthetic'):
     prefix = 'cert_' if mode == 'CERT' else ''
     try:
         model_dir = os.path.join(BASE_DIR, 'models')
+        verify_model_artifacts(model_dir, 'cert' if mode == 'CERT' else 'synthetic')
         models = {
             'if': joblib.load(os.path.join(model_dir, f'{prefix}isolation_forest.pkl')),
             'ae': keras.models.load_model(os.path.join(model_dir, f'{prefix}autoencoder.keras')),
@@ -49,6 +51,7 @@ def load_models(mode='Synthetic'):
         return models
     except Exception as e:
         st.error(f"Error loading {mode} models: {e}")
+        st.info("Do not load changed artifacts until they have been retrained locally and `models/manifest.json` has been updated by the training script.")
         if mode == 'CERT':
             st.info("Run: `python train_models.py --mode=cert` to train CERT models.")
         else:

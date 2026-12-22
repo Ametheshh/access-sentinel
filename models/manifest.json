@@ -1,0 +1,21 @@
+{
+  "models": {
+    "cert": {
+      "files": {
+        "cert_autoencoder.keras": "625f533ba53a0d353d6ba087a50b2247ea36ab6b2f5e5e2e8b5ddc19b4afffa4",
+        "cert_isolation_forest.pkl": "2cdd72c147b9b1427c034b96f2833deb0afebeb9a61343d9ee2a3ba4ac73b259",
+        "cert_pipeline.pkl": "712bb0eadf4e12d2d01323ba92f9454ba4b9f5c9e6590eaab30ff9359eece264",
+        "cert_thresholds.pkl": "b4a01e18538825338dd96208d3566265ad902036a7baf1c39e1e885886ce05ad"
+      }
+    },
+    "synthetic": {
+      "files": {
+        "autoencoder.keras": "5027c0c4e3bf77727c60199fbf74017ccdfd764fc373a6e4103e44d5e75f8458",
+        "isolation_forest.pkl": "060e337c80bb8a49b957ad095e615b0c5665f658c157b9366cb09cd64bbdeffd",
+        "pipeline.pkl": "86bcbaca68ba946b8c6515885820c4684cfebf2bda2ef9edc84c0bcde365ff56",
+        "thresholds.pkl": "1863b464001a020d6044bf42231620542f001cffe262f60d5682648688ae17cf"
+      }
+    }
+  },
+  "schema_version": 1
+}

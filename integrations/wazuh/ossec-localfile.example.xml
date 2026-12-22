@@ -1,0 +1,5 @@
+<!-- Add this to /var/ossec/etc/ossec.conf on the Wazuh manager. -->
+<localfile>
+  <location>/var/ossec/logs/access-sentinel/access_sentinel_replay.jsonl</location>
+  <log_format>json</log_format>
+</localfile>

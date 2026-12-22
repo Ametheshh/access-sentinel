@@ -16,6 +16,7 @@ from tensorflow import keras
 from tensorflow.keras import layers, callbacks
 
 from data_pipeline import DataPipeline
+from model_artifacts import update_manifest
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -311,6 +312,8 @@ def train_synthetic(pipeline, model_prefix=''):
     }
     joblib.dump(thresholds, f'models/{prefix}thresholds.pkl')
     print(f"Saved: models/{prefix}thresholds.pkl")
+    update_manifest('models', 'synthetic')
+    print("Updated: models/manifest.json")
 
     # Step 10: sanity-check that SHAP can explain the model (app builds it at load time)
     shap.TreeExplainer(if_model)
@@ -425,6 +428,8 @@ def train_cert(pipeline, cert_train_path, cert_eval_path, labels_path=None):
         'f1': best_f1
     }
     joblib.dump(thresholds, f'models/{prefix}thresholds.pkl')
+    update_manifest('models', 'cert')
+    print("Updated: models/manifest.json")
 
     shap.TreeExplainer(if_model)  # sanity check; app builds the explainer at load time
 
