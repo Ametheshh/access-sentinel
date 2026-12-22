@@ -4,9 +4,14 @@ Explainable identity-access anomaly detection, extended with secure Wazuh authen
 
 > Upstream project: built for Saviynt's NITK Surathkal problem statement, where it placed 3rd. The Wazuh adapter, replay examples, SOC documentation, and tests here are later integration work; they were not part of that award.
 
-## Status
+## Project overview
 
-The existing Streamlit dashboard and its synthetic/CERT artifacts are preserved. The Wazuh path provides validated normalization, causal replay features, evidence-based detections, and a read-only Wazuh 5 indexer collector. Live results are always labelled **live-unvalidated**; the bundled models are not valid for Wazuh telemetry and are never loaded by the live collector.
+Access Sentinel is an identity-access monitoring project with two deliberately
+separated paths: the original synthetic/CERT anomaly-analysis dashboard and a
+secure Wazuh 5 authentication-monitoring integration. The Wazuh path normalizes
+untrusted telemetry, evaluates deterministic detection rules, and presents
+**live-unvalidated** SOC telemetry without applying the upstream ML models to
+real events.
 
 ```mermaid
 flowchart LR
@@ -29,6 +34,25 @@ flowchart LR
 - Raw Wazuh documents, credentials, certificates, local checkpoints, and live
   output are ignored by Git. Only minimal canonical records are retained
   locally; raw `event.original` is not stored by the collector.
+
+## Technology stack
+
+Python 3.11/3.12, Wazuh 5 and OpenSearch, Requests, defusedxml, pandas,
+scikit-learn, TensorFlow/Keras, Streamlit, Plotly, SHAP, and `unittest`.
+
+## Key features
+
+- CA-verified HTTPS ingestion with bounded retries, no redirects, interactive
+  secret handling, and redacted diagnostics.
+- Wazuh 5 ECS/Windows event normalization for 4624, 4625, and 4672, including
+  actor/target distinction, UTC time normalization, service/SYSTEM separation,
+  loopback handling, and bounded XML parsing.
+- Stable `search_after` pagination with mapping/cursor preflight, overlap for
+  late events, durable checkpoints, deduplication, and crash recovery.
+- Explainable rule detections for password spraying, brute force, and observed
+  privilege assignments; alerts are review evidence, not attack proof.
+- Separate Streamlit views for original synthetic/CERT analysis and Wazuh SOC
+  monitoring, with replay, synthetic, and live-unvalidated provenance labels.
 
 ## Verified validation snapshot
 
@@ -133,6 +157,20 @@ For a redacted diagnostic of configuration precedence and request status, use `p
 
 The optional `follow` command is foreground-only and must be started explicitly;
 this project does not install a service or scheduled task.
+
+## Security engineering decisions
+
+- The live collector is read-only and requires HTTPS with a supplied CA;
+  `verify=False` is never used.
+- Passwords are accepted only from a secret runtime or a local hidden prompt and
+  are not written to files, diagnostics, or command lines.
+- Mapping and cursor probes fail closed on TLS, authorization, schema, or
+  pagination errors to avoid silent event loss.
+- Live storage is Git-ignored, retention-bounded, provenance-labelled, and
+  excludes raw XML. Deduplication/checkpoint state uses fsynced atomic writes
+  and a recoverable one-event journal.
+- Serialized ML artifacts are checksum-verified before deserialization, but
+  still require trusted write paths and provenance.
 
 ## Detection coverage
 
