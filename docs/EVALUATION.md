@@ -1,20 +1,27 @@
 # Evaluation
 
-## Executed tests
+This document separates repeatable automated tests, local inspection,
+operator-reported live observations, and validation that remains pending.
 
-`python -m unittest discover -s tests -v` validates malformed JSON rejection, Linux and Windows mapping, logoff exclusion, prior-event-only feature counts, password spraying, and replay behavior.
+## Independently verified automated results
 
-The sanitized replay contains eight lines: seven supported authentication events and one logoff. The replay processed seven events and generated one structured password-spraying alert. This is a functional integration test, **not** a precision/recall or performance evaluation.
+On 2026-12-23, `python -m unittest discover -s tests -v` passed all 30
+tests. Coverage includes malformed JSON rejection; Linux and Windows
+normalization; logoff exclusion; causal feature counts; password-spray
+detection; TLS and authentication/authorization error handling; mapping and
+pagination checks; exact `search_after` values; restart recovery; late
+arrivals; deduplication; stable alert IDs; and dashboard-wrapper parsing.
+These use sanitized fixtures and do not authenticate to Wazuh.
 
-`python -m integrations.wazuh.dataset examples/wazuh_auth_alerts.jsonl --output <temporary-file> --split-dir <temporary-directory>` prepared seven events, skipped the logoff, created zero baseline candidates, and split the sanitized sample into train=4, validation=1, test=2. Nine unit tests passed on 2026-11-28. The sample deliberately contains a spraying scenario and therefore was not used for ML training.
+The sanitized replay has eight lines: seven supported authentication events
+and one logoff. It processes seven events and emits one password-spraying
+finding. This is a functional integration result, not a precision/recall or
+performance evaluation.
 
-`python -c "from model_artifacts import verify_model_artifacts; ..."` verified the synthetic and CERT bundled artifact checksums. The unit test alters a temporary artifact after manifest generation and confirms verification refuses it. Ten unit tests passed on 2026-11-28.
-
-## Synthetic Wazuh fixture evaluation
-
-The deterministic fixture generated 400 supported Linux SSH events: 240 reviewed-normal training events, 80 labelled validation events, and 80 labelled final-test events. It contains 20 explicitly injected off-hours/new-device events. This dataset is **synthetic** and must not be interpreted as live Wazuh or enterprise performance.
-
-Model thresholds and final-model selection used validation only. Isolation Forest was selected because its validation F1 tied the ensemble at `0.909`; the simpler model wins that tie. The untouched synthetic final-test comparison was:
+The deterministic synthetic Wazuh fixture contains 400 Linux SSH events:
+240 reviewed-normal training events, 80 labelled validation events, and 80
+final-test events, including 20 injected off-hours/new-device events. Its
+reported final-test comparison is synthetic only:
 
 | Method | Precision | Recall | F1 | PR-AUC | ROC-AUC |
 |---|---:|---:|---:|---:|---:|
@@ -23,39 +30,57 @@ Model thresholds and final-model selection used validation only. Isolation Fores
 | MLP autoencoder | 0.714 | 1.000 | 0.833 | 0.714 | 0.971 |
 | Ensemble | 0.769 | 1.000 | 0.870 | 0.743 | 0.977 |
 
-The autoencoder reached its configured 500-iteration limit without convergence. Its result is retained for comparison but should not be treated as a production-ready choice. A measured replay using the final validation-selected Isolation Forest processed 400 synthetic events and produced 52 ML alerts in 4.350 seconds, including Python process startup and verified model loading (about 92 events/second). CPU and memory consumption were not measurable because host management queries were denied.
+Isolation Forest was selected on validation, where it tied the ensemble at
+F1 `0.909`; the simpler model wins that tie. The autoencoder reached its
+500-iteration limit without convergence. These figures are not live-Wazuh or
+enterprise-performance results.
 
-Thirty unit tests passed after adding synthetic training, verified inference, bounded persistent deduplication, ML replay checks, and local live-collector coverage. The live coverage uses sanitized in-memory fixtures for TLS request configuration, 401 handling without retry or secret exposure, mapping validation, exact `search_after` values, duplicates, restart recovery, late arrivals, heterogeneous authentication-stream inspection, OpenSearch 3.6 sort compatibility, HTTP 400 diagnostics, date-nanos checkpoint precision, canonical live-dashboard compatibility, transaction-journal recovery, minimal event-code retention, skip-reason counters, deterministic alert IDs, service privilege-assignment severity separation, and mixed-precision dashboard timestamps. These are automated fixture results, not authenticated Wazuh results.
+## Locally inspected implementation and persisted state
 
-`wazuh_soc.py` passed a localhost Streamlit smoke test with HTTP 200 on 2026-11-28. This verifies startup and page serving, not visual correctness or live Wazuh connectivity.
+The source implements a CA-verified, read-only collector with mapping/cursor
+validation, atomic journal recovery, overlap/deduplication, and explicit
+`live-unvalidated` provenance. Ignored local state was inspected without
+emitting telemetry. It contains 362 canonical event wrappers, a matching
+362-entry persisted event-ID set, 24 live-unvalidated rule observations,
+three post-upgrade stable alert IDs, and no in-flight transaction. The most
+recent persisted summary reports 1,000 seen, 0 accepted, 8 duplicates, 992
+unsupported, 0 rejected, and 0 new alerts.
 
-On 2026-12-22, the Phase 2 dashboard smoke test returned HTTP 200 with ignored live files present. The dashboard defaults to the live source when it exists, carries record provenance, and warns if a live selection contains another provenance. This verifies local rendering and loading code, not analyst visual review.
+This verifies local persistence and state shape, not a live HTTPS session,
+cumulative scan totals, endpoint activity, or detection efficacy. Historical
+records cannot retroactively gain `source_event_code`, skip reasons, or stable
+alert IDs. The retained alerts are review evidence, not malicious-activity
+findings.
 
-## Results not available
+## Operator-reported live validation evidence
 
-- No Wazuh-trained ML model exists, so ML precision, recall, F1, calibration, latency, throughput, memory, and CPU results are not available.
-- Live index mapping, pagination, and read authorization have not been executed here because the required password was not supplied interactively. No live baseline, real-event count, or performance result is claimed.
-- The reserved `wazuh_ai_assistant` wildcard role is unresolved as a least-privilege exception. Administrative endpoint attempts returned 403; no role change was attempted.
-- A live `_count` request returned HTTP 200 while `GET /wazuh-events-v5*/_mapping` returned HTTP 403. This establishes that count access is insufficient for the collector preflight; no collection was attempted. The connector now prints a bounded, redacted denied-action diagnostic when OpenSearch provides one and distinguishes later HTTP 401 authentication failures from HTTP 403 authorization failures.
-- On the verified `wazuh-events-v5-system-activity` stream, the pagination probe returned HTTP 400 because OpenSearch 3.6 rejects `format` in a field-sort object. The collector now omits that unsupported option, stores the returned raw `date_nanos` sort token unchanged for `search_after`, and stores the indexed timestamp separately only for the conservative overlap boundary. Live preflight has not yet been rerun after this local correction.
-- Local ignored live state was inspected without emitting raw telemetry. It contains 356 unique canonical events, a nine-fractional-digit UTC checkpoint, and a two-element raw sort token (numeric date-nanos token plus event-ID token). The latest persisted batch reports 1,000 scanned, 152 accepted, 840 skipped, 8 duplicates, 0 rejected, and 16 alerts; earlier stored output accounts for the user-reported first 204 accepted events and five alerts. All 21 persisted alerts are live-unvalidated, rule-based `privileged_logon` observations with null anomaly scores; none establishes malicious activity. Skip-reason subcounts were not retained and cannot be reconstructed without revisiting raw source telemetry.
+The following was supplied by the operator and was not independently
+reproduced during this review:
 
-## Authenticated live collection audit — 2026-12-22
+- Four bounded authenticated collections scanned 4,000 documents in total.
+  The cumulative total cannot be reconstructed from latest-run counters.
+- A CA-verified authenticated bounded query reported seven Windows `4624`
+  events for agent `002`, zero failed shards, and six `event.start` values
+  near the controlled workstation-unlock activity. The selected logon-type
+  fields were absent.
+- The endpoint-side unlock exercise reportedly produced five Security `4624`
+  events. A localhost dashboard smoke test reportedly returned HTTP 200, and
+  a manual dashboard review is also operator-reported.
 
-Two bounded manual collections scanned 2,000 events in total. The ignored local output contains 356 canonical events, 356 unique canonical IDs, 356 unique original-event references, and a matching 356-entry persisted deduplication set. The second collection identified eight duplicates without writing a second canonical record. No rejected event was recorded.
+These reports do not establish one-to-one endpoint correlation, live detection
+efficacy, or live ML performance.
 
-The checkpoint advanced from 09:56:24 UTC to 10:42:20 UTC (operator-supplied observation). The current durable checkpoint is UTC with nine fractional digits and preserves the raw two-item sort tuple: numeric date-nanos value followed by the keyword event-ID token. The event and alert files are below the 64 MiB retention limit; the configured retention period is seven days. Retention runs after a successful collection. Events arriving later than the five-minute overlap, or an interrupted process between durable event output and deduplication flush, remain documented at-least-once/late-arrival limitations.
+## Pending or unexecuted validation
 
-Canonical classification totals are 328 successes, three failures, 21 privileged assignments with `unknown` authentication result, and four account changes. The 21 privilege assignments are classified as SYSTEM/service activity; three events are classified as loopback/local. The canonical storage intentionally does not retain raw `event.code`, so 4624/4625 totals are classification-derived rather than independently replayable raw-code counts; 4672 corresponds to the 21 `privileged_logon` records.
-
-All 21 alerts are `live-unvalidated`, rule-based, medium-severity `privileged_logon` records with the trigger “observed privileged logon; analyst review required”, no MITRE technique, and a null anomaly score. Their source references are all unique. Historical live alerts do not yet include a separate alert-ID field, so uniqueness is evidenced by that one-to-one source-reference relationship. This is evidence for review, not confirmation of malicious activity.
-
-## Phase 2 implementation state — 2026-12-22
-
-The next collection upgrades ignored state in place without deleting existing records. Each new event is placed in an atomic one-event transaction journal before its canonical record or deterministic alerts are appended. On restart, the collector completes that journal idempotently and only then marks its event and alerts as deduplicated. This closes the prior crash window that could duplicate output after an interrupted append.
-
-New canonical live records retain only normalized `source_event_code` in addition to existing fields; they do not retain raw XML. New collection summaries include bounded `skipped_by_reason` counters. New alerts include a deterministic `alert_id`. Historical output remains valid but cannot gain these fields retroactively.
-
-SYSTEM/service 4672 assignments remain visible as informational `privileged_service_assignment` observations. Human privileged assignments remain medium-severity `privileged_logon` review evidence. Neither is an attack claim. Controlled Windows exercises are documented in `WINDOWS_AUTH_VALIDATION.md` and have not been performed.
-- Existing synthetic results are tuned using an evaluation set and must not be treated as held-out performance.
-- Existing CERT results use injected anomalies and an invalid logoff-to-failure mapping; they must not be presented as real insider-threat detection performance.
+- One-to-one workstation-unlock correlation, normalization/replay of the
+  seven queried records, and the earlier controlled successful-logon result
+  are **NOT VERIFIED**.
+- No Wazuh-trained production model exists. Live ML precision, recall, F1,
+  calibration, latency, throughput, memory, and CPU results are **NOT TESTED**.
+- Authenticated mapping/pagination authorization and a visual dashboard review
+  have not been independently reproduced in this review.
+- The reserved `wazuh_ai_assistant` wildcard role remains an unresolved
+  least-privilege exception; no role change was attempted.
+- Existing synthetic results use an evaluation set and CERT results use
+  injected anomalies with a documented logoff-to-failure limitation. Neither
+  represents real-Wazuh or real insider-threat performance.

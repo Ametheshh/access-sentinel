@@ -9,38 +9,50 @@ Date: 2026-12-23
 | 1. Ingestion reliability | COMPLETED | Fsynced atomic state writes, per-event transaction journal, idempotent event/alert writes, restart recovery, normalized event-code retention, and bounded skip counters implemented and fixture-tested. |
 | 2. Detection engineering | COMPLETED | Rule catalogue added; SYSTEM/service 4672 remains visible as informational evidence, human 4672 remains medium review evidence; deterministic fixtures cover behaviour. |
 | 3. Machine learning audit | COMPLETED | Existing separation/provenance and artifact safeguards reviewed; known upstream leakage and model limitations remain documented. No live-data training occurred. |
-| 4. SOC dashboard | COMPLETED | Canonical live-wrapper loading and provenance-aware source selection implemented. Loopback smoke test returned HTTP 200; manual analyst review confirmed live telemetry renders correctly. |
+| 4. SOC dashboard | COMPLETED | Canonical live-wrapper loading and provenance-aware source selection implemented. Sanitized dashboard-wrapper behavior is test-covered; historical HTTP 200 and manual-review claims are operator-reported, not independently reproduced here. |
 | 5. Security and QA | COMPLETED | TLS/credential/RBAC/input/state handling reviewed; 30 automated tests, compilation, and diff checks passed. Dependency vulnerability scanning is NOT TESTED because no package download/audit was authorized. |
 | 6. Documentation | COMPLETED | README installation notes, architecture/progress, threat model, rule catalogue, runbook, controlled exercises, demo/interview/portfolio material, evaluation, and this report updated. |
 
 ## Evidence separation
 
-### Automated fixture evidence
+### Independently verified automated results
 
-- `python -m unittest discover -s tests -v`: **30 passed**.
+- On 2026-12-23, `python -m unittest discover -s tests -v`: **30 passed**.
 - Covers TLS configuration, auth/authorization errors, mapping and pagination checks, malformed XML, Windows event normalization, heterogeneous mappings, raw date-nanos cursors, interrupted write recovery, late arrivals, deduplication, alert IDs, service-account privilege handling, and dashboard-wrapper parsing.
 - Sanitized detection fixtures verify password-spray behavior, logoff exclusion, and retained informational SYSTEM/service privilege-assignment evidence. Fixture results are not live detection performance.
 - `python -m py_compile ...`: passed for changed Wazuh modules, dashboard, and tests.
 - `git diff --check`: passed.
-- Local Streamlit smoke test for `wazuh_soc.py`: HTTP 200; manual analyst review confirmed live telemetry rendering.
+
+### Locally inspected implementation and persisted state
+
+- The source implements a CA-verified, read-only collector with mapping/cursor
+  validation, atomic journal recovery, overlap/deduplication, and explicit
+  `live-unvalidated` provenance.
+- Ignored local storage independently contains 362 canonical event wrappers, a
+  matching 362-entry persisted event-ID set, 24 live-unvalidated rule
+  observations, three post-upgrade stable alert IDs, and no in-flight
+  transaction.
+- The latest persisted summary was 1,000 seen, 0 accepted, 8 duplicates, 992
+  unsupported, 0 rejected, and 0 new alerts. This verifies local persistence
+  and state shape; it does not independently prove a live HTTPS session,
+  cumulative scan total, endpoint activity, or detection efficacy.
 
 ### Authenticated live evidence supplied by the operator
 
 - The operator reported four bounded collections scanning 4,000 documents. The
   collector intentionally retains only latest-run counters, so this cumulative
   scan total cannot be reconstructed from durable state alone.
-- Local ignored storage independently verifies 362 unique canonical event IDs,
-  24 persisted live-unvalidated rule observations, and no in-flight transaction.
-  Twenty-one historical alerts predate stable alert IDs; the three newer stable
-  alert IDs are unique.
-- Pagination and nanosecond checkpoint advancement succeeded. The final stored
-  run summary was 1,000 seen, 0 accepted, 8 duplicates, 992 unsupported, 0
-  rejected, and 0 new alerts.
+- A localhost dashboard HTTP 200 smoke test and manual analyst review were
+  reported by the operator; neither was independently reproduced in this
+  review.
 
-### Controlled Windows exercise evidence
+### Operator-reported controlled Windows evidence
 
-- The endpoint-side workstation-unlock exercise at `2026-12-22T19:18:12Z` recorded five Windows Security `4624` events: logon type 7 (2), type 11 (2), and type 5 (1).
-- The authenticated, CA-verified bounded Wazuh query found seven `4624` events for agent 002. It reported zero failed shards and six `event.start` timestamps near the controlled unlock activity. The selected logon-type fields were absent; this is distinct from absence of authentication events.
+- The operator reported that the endpoint-side workstation-unlock exercise at `2026-12-22T19:18:12Z` recorded five Windows Security `4624` events: logon type 7 (2), type 11 (2), and type 5 (1).
+- Operator-provided authenticated, CA-verified bounded query output reported seven `4624` events for agent `002`, zero failed shards, and six `event.start` timestamps near the controlled unlock activity. The selected logon-type fields were absent; this is distinct from absence of authentication events. This query was not independently reproduced during this review.
+
+### Pending or unexecuted validation
+
 - One-to-one correlation is **NOT TESTED**: aggregate-only output cannot associate the seven Wazuh records with the five endpoint records without identities or raw event data. Isolated in-memory normalization and rule replay for those seven records are also **NOT TESTED**, because the bounded result intentionally omitted the input fields needed by the normalizer and no supplemental credentialed raw-document query was required.
 - The earlier controlled successful-logon collection remains **NOT VERIFIED**: its bounded scan was behind the exercise window, accepted no new canonical record, and did not encode event codes for duplicates.
 
